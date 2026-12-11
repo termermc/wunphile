@@ -1201,8 +1201,8 @@ export class Wunphile {
 	 *
 	 * The order in which paths are processed is as follows:
 	 *  1. Static directories
-	 *  2. Static files
-	 *  3. Pages
+	 *  2. Pages and redirects
+	 *  3. Static files
 	 *
 	 * If a path is specified multiple times, the last one will ultimately be used.
 	 *
@@ -1245,15 +1245,6 @@ export class Wunphile {
 			)
 		}
 
-		// Static files next.
-		for (const [dest, src] of this.#staticFileMappings) {
-			const outPath = this.toOutputPath(dest)
-			const outDir = pathUtil.dirname(outPath)
-
-			await fs.mkdir(outDir, { recursive: true })
-			await fs.copyFile(this.toProjectPath(src), outPath)
-		}
-
 		// Redirects next.
 		if (this.#redirectModes.has('html')) {
 			for (let [from, to] of this.#redirects) {
@@ -1294,7 +1285,7 @@ export class Wunphile {
 			)
 		}
 
-		// Pages last.
+		// Pages next.
 		for (let [dest, component] of this.#pageMapping) {
 			if (dest.endsWith('/')) {
 				dest += this.#indexFilename
@@ -1310,6 +1301,18 @@ export class Wunphile {
 				pathUtil.join(this.#outputPath, dest),
 				await this.#renderToHtmlAsync(component()),
 			)
+		}
+
+		// Static files last.
+		// Rendering pages loads client modules, which register additional static
+		// files (such as plain modules imported by behavior modules), so all
+		// static files are written after pages have been rendered.
+		for (const [dest, src] of this.#staticFileMappings) {
+			const outPath = this.toOutputPath(dest)
+			const outDir = pathUtil.dirname(outPath)
+
+			await fs.mkdir(outDir, { recursive: true })
+			await fs.copyFile(this.toProjectPath(src), outPath)
 		}
 	}
 
