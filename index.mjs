@@ -1315,7 +1315,7 @@ export class Wunphile {
 	 * Production sites should be built ahead of time, and their output should be
 	 * served on a web server such as Nginx or Caddy.
 	 *
-	 * The order in which paths are resolved is as follows:
+	 *  1. Redirects
 	 *  1. Pages
 	 *  2. Static directories
 	 *  3. Static files
@@ -1470,10 +1470,42 @@ if (!window.__wunphile_hotreload) {
 
 			/**
 			 * @param {string} path
+			 * @returns {string | undefined}
+			 */
+			const redirForPath = (path) => {
+				let decodedPath = path
+				try {
+					decodedPath = decodeURIComponent(path)
+				} catch {}
+
+				const direct = this.#redirects.get(decodedPath)
+				if (direct !== undefined) {
+					return direct
+				}
+
+				if (decodedPath.endsWith('/' + this.#indexFilename)) {
+					return this.#redirects.get(
+						decodedPath.slice(0, -this.#indexFilename.length),
+					)
+				}
+
+				return undefined
+			}
+
+			/**
+			 * @param {string} path
 			 * @param {number} [status=200]
 			 * @returns {Promise<boolean>}
 			 */
 			const tryPath = async (path, status = 200) => {
+				const redirectTo = redirForPath(path)
+				if (redirectTo !== undefined) {
+					res.writeHead(301, { Location: redirectTo })
+					res.end()
+
+					return true
+				}
+
 				const mime = pathToMime(path)
 
 				const pageMapping = this.#pageMapping.get(path)
