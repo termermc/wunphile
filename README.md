@@ -28,19 +28,19 @@ import BlogPostPage from './component/page/BlogPostPage.js'
 const ssg = new Wunphile(import.meta.url)
 
 // We use the `page` to register components for pages.
-ssg.page('/index.html', IndexPage)
+ssg.page('/', IndexPage)
 
 // Components are simply functions that return HTML using the "html" template function.
 // Similarly to React, strings interpolated into the template function will be sanitized.
 // The "html" template function takes in a template string and returns React-style RenderFragments.
 // No JSX needed!
-ssg.page('/test.html', () => html`<h1>Hello from ${config.siteName}!</h1>`)
+ssg.page('/', () => html`<h1>Hello from ${config.siteName}!</h1>`)
 
 // We can write any logic we want to drive site generation.
 // The "getAllBlogPosts" function could be reading markdown files from a directory,
 // pulling from a database, or even fetching data from an API.
 for (const post of await getAllBlogPosts()) {
-    ssg.page(`/blog/${post.slug}/index.html`, () => BlogPostPage({ post }))
+    ssg.page(`/blog/${post.slug}/`, () => BlogPostPage({ post }))
 }
 
 // We mount static files from a local "assets" directory to the "/static" path.
@@ -146,6 +146,50 @@ Wunphile automatically processes and injects modules into the page when they are
 Behavior modules can even import normal JavaScript modules, as long as they have no top-level statements or side effects, and are within the client directory.
 Modules written in TypeScript will work without a build step on Bun and Node.js 24 or later.
 
+## Redirects
+
+By default, redirects write an HTML file with a `<meta>` tag and script to redirect. Since Wunphile only outputs static
+files, it has no consistent way to trigger HTTP 3XX redirects.
+
+Some hosts, like Cloudflare and Netlify, use a `_redirects` file to define redirects. You can enable it like so:
+
+```typescript
+const ssg = new Wunphile(import.meta.url)
+ssg.overrideRedirectModes(['html', '_redirects'])
+```
+
+If you don't want to generate HTML files for redirects, remove `'html'`.
+
+Redirects work in development mode regardless of the redirect modes you choose.
+
+## Paths for Pages and Redirects
+
+When creating pages or redirects, to create a directory with an index file, always specify a `/` on the end of the path.
+Omitting the slash will generate a file with that exact name instead of a directory with an index.
+
+Examples:
+
+```typescript
+const ssg = new Wunphile(import.meta.url)
+
+// Correct, generates `/index.html`.
+ssg.page('/', () => html`Welcome!`)
+
+// Correct, generates `/about/index.html`
+ssg.page('/about/', () => html`About me...`)
+
+// Incorrect, generates a file with no extension called `/about`.
+ssg.page('/about', () => html`About me...`)
+
+// Correct, generates `/short/index.html`.
+ssg.redirect('/short/', '/big-long-link/')
+
+// Incorrect, generates a file with no extension called `/short`.
+ssg.redirect('/short', '/big-long-link/')
+```
+
+The index filename can be overridden with `overrideIndexFilename` if `index.html` is unsuitable.
+
 ## Development Mode and Hot Reloading
 
 When the `cli` method is called with the `--dev` or `-d` option, a development server will be started.
@@ -242,4 +286,4 @@ Recent versions of JetBrains IDEs should support syntax highlighting and intelli
 If you have found a bug, feel free to open an issue or send a PR that fixes it.
 
 If you're interested in adding a feature, please open an issue first so that we can discuss it. I consider Wunphile to
-be functionally complete, so I am unlikely to merge unsolicited PRs for new features. 
+be functionally complete, so I am unlikely to merge unsolicited PRs for new features.

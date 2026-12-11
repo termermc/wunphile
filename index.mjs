@@ -55,6 +55,19 @@ export const OUTPUT_PATH_ENV_VAR = 'SSG_OUTPUT_PATH'
 export const NOT_FOUND_PATH_ENV_VAR = 'SSG_NOT_FOUND_PATH'
 
 /**
+ * The name of the environment variable that specifies the filename to use for directory index files.
+ * @type {string}
+ */
+export const INDEX_FILENAME_ENV_VAR = 'SSG_INDEX_FILENAME'
+
+/**
+ * The name of the environment variable that specifies the redirect modes to use.
+ * Comma-separated.
+ * @type {string}
+ */
+export const REDIRECT_MODES_ENV_VAR = 'SSG_REDIRECT_MODES'
+
+/**
  * The name of the environment variable that specifies the development server port.
  * @type {string}
  */
@@ -167,6 +180,11 @@ const CLIENT_BEHAVIOR_HYDRATE_PREFIX = 'wf-behavior:'
  *
  * If set to "import", the loader will be imported as a file. This will result in slightly slower loading, but is compatible with content security policies that disallow inline scripts.
  * If set to "inline", the loader will be inlined in the page. This is the default and fastest option. If your content security policy disallows inline scripts, use "import" instead.
+ */
+
+/**
+ * @typedef {'html' | '_redirects'} RedirectMode
+ * Possible redirect modes.
  */
 
 import * as fs from 'node:fs/promises'
@@ -592,7 +610,7 @@ function hydrate(mod, path) {
  *
  * const ssg = new Wunphile(import.meta.url)
  *
- * ssg.page('/index.html', IndexPage)
+ * ssg.page('/', IndexPage)
  *
  * await ssg.cli()
  * ```
@@ -619,6 +637,17 @@ export class Wunphile {
 	#notFoundPath
 
 	/**
+	 * @type {string}
+	 */
+	#indexFilename
+
+	/**
+	 * All enabled redirect modes.
+	 * @type {Set<RedirectMode>}
+	 */
+	#redirectModes
+
+	/**
 	 * The path of the output directory to write the generated site to.
 	 * This is normally specified by the `SSG_OUTPUT_PATH` environment variable, or defaults to `dist` in the process's current working directory if not specified.
 	 * @returns {string}
@@ -640,6 +669,13 @@ export class Wunphile {
 	 * @type {Map<string, string>}
 	 */
 	#staticFileMappings = new Map()
+
+	/**
+	 * Registered redirects.
+	 * The key is the path to redirect from, and the value is the URL to redirect to.
+	 * @type {Map<string, string>}
+	 */
+	#redirects = new Map()
 
 	/**
 	 * @type {ClientManager}
@@ -677,7 +713,7 @@ export class Wunphile {
 	 *
 	 * const ssg = new Wunphile(import.meta.url)
 	 *
-	 * ssg.page('/index.html', IndexPage)
+	 * ssg.page('/', IndexPage)
 	 *
 	 * await ssg.cli()
 	 * ```
@@ -709,6 +745,14 @@ export class Wunphile {
 			this.#notFoundPath = pathUtil.resolve(
 				process.env[NOT_FOUND_PATH_ENV_VAR] || '/404.html',
 			)
+			this.#indexFilename = process.env[INDEX_FILENAME_ENV_VAR] || 'index.html'
+			let redirModes = /** @type {RedirectMode[]} */ (
+				process.env[REDIRECT_MODES_ENV_VAR]?.split(',') ?? []
+			)
+			if (redirModes.length === 0 || !redirModes[0]) {
+				redirModes = ['html']
+			}
+			this.#redirectModes = new Set(redirModes)
 
 			if (!this.#notFoundPath.startsWith('/')) {
 				throw new Error(
@@ -721,6 +765,8 @@ export class Wunphile {
 			this.#rootPath = workerData.rootPath
 			this.#outputPath = workerData.outputPath
 			this.#notFoundPath = workerData.notFoundPath
+			this.#indexFilename = workerData.indexFilename
+			this.#redirectModes = new Set()
 		}
 	}
 
@@ -920,7 +966,8 @@ export class Wunphile {
 
 	/**
 	 * Overrides the root path.
-	 * The root path is normally specified by the `SSG_ROOT_PATH` environment variable, or defaults to the directory of the program main module if not specified.
+	 * The root path is normally specified by the `SSG_ROOT_PATH` environment variable, or defaults to the directory of
+	 * the program main module if not specified.
 	 * @param {string} path The root path
 	 * @returns {Wunphile} This
 	 */
@@ -935,7 +982,8 @@ export class Wunphile {
 
 	/**
 	 * Overrides the output path.
-	 * The output path is normally specified by the `SSG_OUTPUT_PATH` environment variable, or defaults to `dist` relative to the root path if not specified.
+	 * The output path is normally specified by the `SSG_OUTPUT_PATH` environment variable, or defaults to `dist`
+	 * relative to the root path if not specified.
 	 * @param {string} path The output path
 	 * @returns {Wunphile} This
 	 */
@@ -956,7 +1004,8 @@ export class Wunphile {
 
 	/**
 	 * Overrides the not found path.
-	 * The not found path is normally specified by the `SSG_NOT_FOUND_PATH` environment variable, or defaults to `/404.html` if not specified.
+	 * The not found path is normally specified by the `SSG_NOT_FOUND_PATH` environment variable, or defaults to
+	 * `/404.html` if not specified.
 	 * @param {string} path The not found path
 	 * @returns {Wunphile} This
 	 */
@@ -966,6 +1015,54 @@ export class Wunphile {
 		}
 
 		this.#notFoundPath = pathUtil.resolve(path)
+		return this
+	}
+
+	/**
+	 * Overrides the filename to use for index files.
+	 * The index filename is normally specified by the `SSG_INDEX_FILENAME` environment variable, or defaults to
+	 * `/index.html` if not specified.
+	 * @param {string} filename The index filename
+	 * @returns {Wunphile} This
+	 */
+	overrideIndexFilename(filename) {
+		if (!isMainThread) {
+			return this
+		}
+
+		this.#indexFilename = filename
+		return this
+	}
+
+	/**
+	 * Overrides the modes to use for generating redirects.
+	 * At least one mode must be specified.
+	 *
+	 * Available modes:
+	 *  - "html": Generates HTML pages with a `<meta>` redirect and a JavaScript fallback. Default.
+	 *  - "_redirects": Generates a Cloudflare- and Netlify-compatible `_redirects` file.
+	 *
+	 * @example
+	 * ```js
+	 * ssg.redirectModes(['html', '_redirects'])
+	 * ```
+	 *
+	 * Redirect modes are normally specified by the `SSG_NOT_FOUND_PATH` environment variable (comma-separated), or
+	 * defaults to ['html'] if not specified.
+	 *
+	 * @param {RedirectMode[]} modes The modes to use. Must specify at least one.
+	 * @returns {Wunphile} This
+	 */
+	overrideRedirectModes(modes) {
+		if (!isMainThread) {
+			return this
+		}
+
+		if (modes.length === 0) {
+			throw new Error('Must specify at least one redirect mode')
+		}
+
+		this.#redirectModes = new Set(modes)
 		return this
 	}
 
@@ -1006,30 +1103,15 @@ export class Wunphile {
 
 	/**
 	 * Registers a redirect from one path to another.
-	 * The redirect is done with an HTML file using a meta refresh tag and fallback JavaScript.
+	 *
+	 * By default, the redirect is done with an HTML file using a meta refresh tag and fallback JavaScript.
+	 * See {@link Wunphile#overrideRedirectModes}.
+	 *
 	 * @param {string} path The path to redirect from
 	 * @param {string} url The URL/path to redirect to
 	 */
 	redirect(path, url) {
-		// prettier-ignore
-		this.page(path, () => html`
-<!doctype html>
-<html lang="en">
-    <head>
-        <meta charset="UTF-8" />
-        <meta
-            name="viewport"
-            content="width=device-width, initial-scale=1"
-        />
-        <title>Redirecting to ${url}...</title>
-    </head>
-    <body>
-        Redirecting to <a href="${url}">${url}</a>... (click link if nothing happens)
-        <meta http-equiv="refresh" content="0; url=${url}" />
-        <script>location.assign(${html(JSON.stringify(url))})</script>
-    </body>
-</html>
-        `)
+		this.#redirects.set(path, url)
 	}
 
 	/**
@@ -1124,8 +1206,8 @@ export class Wunphile {
 	 *
 	 * If a path is specified multiple times, the last one will ultimately be used.
 	 *
-	 * Instead of calling this method directly, you can also call the {@link Wunphile#cli} method, which will determine whether
-	 * to build or watch the site depending on the environment and arguments, acting as a CLI.
+	 * Instead of calling this method directly, you can also call the {@link Wunphile#cli} method, which will determine
+	 * whether to build or watch the site depending on the environment and arguments, acting as a CLI.
 	 *
 	 * @returns {Promise<void>}
 	 */
@@ -1172,8 +1254,52 @@ export class Wunphile {
 			await fs.copyFile(this.toProjectPath(src), outPath)
 		}
 
+		// Redirects next.
+		if (this.#redirectModes.has('html')) {
+			for (let [from, to] of this.#redirects) {
+				if (from.endsWith('/')) {
+					from += this.#indexFilename
+				}
+
+				// prettier-ignore
+				this.page(from, () => html`<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1"
+        />
+        <title>Redirecting to ${to}...</title>
+    </head>
+    <body>
+        Redirecting to <a href="${to}">${to}</a>... (click link if nothing happens)
+        <meta http-equiv="refresh" content="0; url=${to}" />
+        <script>location.assign(${html(JSON.stringify(to))})</script>
+    </body>
+</html>`)
+			}
+		}
+		if (this.#redirectModes.has('_redirects')) {
+			const rules = []
+			for (const [from, to] of this.#redirects) {
+				rules.push(
+					`${encodeRedirectWhitespace(from)} ${encodeRedirectWhitespace(to)} 301`,
+				)
+			}
+
+			await fs.writeFile(
+				pathUtil.join(this.#outputPath, '_redirects'),
+				rules.join('\n'),
+			)
+		}
+
 		// Pages last.
-		for (const [dest, component] of this.#pageMapping) {
+		for (let [dest, component] of this.#pageMapping) {
+			if (dest.endsWith('/')) {
+				dest += this.#indexFilename
+			}
+
 			// Create containing directory if it doesn't exist.
 			const dir = pathUtil.dirname(pathUtil.join(this.#outputPath, dest))
 			if ((await statOrNull(dir)) === null) {
@@ -1205,8 +1331,8 @@ export class Wunphile {
 	 * This is the reverse of the order in which paths are processed when building the site,
 	 * which serves to mimic how the built version would be served statically.
 	 *
-	 * Instead of calling this method directly, you can also call the {@link Wunphile#cli} method, which will determine whether
-	 * to build or watch the site depending on the environment and arguments, acting as a CLI.
+	 * Instead of calling this method directly, you can also call the {@link Wunphile#cli} method, which will determine
+	 * whether to build or watch the site depending on the environment and arguments, acting as a CLI.
 	 *
 	 * @param {number} port The port to listen on
 	 * @param {string} [host='127.0.0.1'] The host to listen on (optional, defaults to `127.0.0.1`)
@@ -1264,6 +1390,7 @@ export class Wunphile {
 
 			return `
 <!-- Injected by Wunphile for development mode hot reloading -->
+<!--suppress JSAnnotator -->
 <script type="module">
 if (!window.__wunphile_hotreload) {
 	window.__wunphile_hotreload = true
@@ -1337,9 +1464,9 @@ if (!window.__wunphile_hotreload) {
 			/** @type {string[]} */
 			let paths
 			if (basePath.endsWith('/')) {
-				paths = [basePath + 'index.html']
+				paths = [basePath, basePath + this.#indexFilename]
 			} else {
-				paths = [basePath, basePath + '/index.html']
+				paths = [basePath, basePath + '/', basePath + '/' + this.#indexFilename]
 			}
 
 			/**
@@ -1374,7 +1501,8 @@ if (!window.__wunphile_hotreload) {
 								path.substring(staticPath.length),
 							),
 						)
-						if ((await statOrNull(fsPath)) !== null) {
+						const stat = await statOrNull(fsPath)
+						if (stat !== null && !stat.isDirectory()) {
 							// Open file read stream.
 							await using file = await fs.open(fsPath, 'r')
 
@@ -1395,7 +1523,8 @@ if (!window.__wunphile_hotreload) {
 				for (const [staticPath, filePath] of this.#staticFileMappings) {
 					if (path === staticPath) {
 						const fsPath = this.toProjectPath(filePath)
-						if ((await statOrNull(fsPath)) !== null) {
+						const stat = await statOrNull(fsPath)
+						if (stat !== null && !stat.isDirectory()) {
 							// Open file read stream.
 							await using file = await fs.open(fsPath, 'r')
 							try {
@@ -1570,6 +1699,7 @@ Environment variables:
 									rootPath: this.#rootPath,
 									outputPath: this.#outputPath,
 									notFoundPath: this.#notFoundPath,
+									indexFilename: this.#indexFilename,
 								},
 							})
 
@@ -1873,6 +2003,21 @@ export function renderToHtml(fragments) {
 	}
 
 	return res.join('')
+}
+
+/**
+ * Percent-encodes whitespace in a value used in a `_redirects` file.
+ * The `_redirects` format is whitespace-delimited, so whitespace must be encoded
+ * to prevent redirect rules from being misparsed.
+ * @param {string} value The value to encode
+ * @returns {string} The encoded value
+ */
+function encodeRedirectWhitespace(value) {
+	return value.replace(/\s/g, (char) => {
+		return (
+			'%' + char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
+		)
+	})
 }
 
 /**
