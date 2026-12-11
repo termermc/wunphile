@@ -80,13 +80,13 @@ export const DEV_PORT_ENV_VAR = 'SSG_DEV_PORT'
 export const DEV_HOST_ENV_VAR = 'SSG_DEV_HOST'
 
 /**
- * The name of the environment variable that specifies whether hot reloading is enabled in development mode.
+ * The name of the environment variable that specifies whether hot reloading is disabled in development mode.
  * @type {string}
  */
 export const DEV_NO_HOT_RELOAD_ENV_VAR = 'SSG_DEV_NO_HOT_RELOAD'
 
 /**
- * The name of the environment variable that specifies whether hot reloading is enabled in development mode.
+ * The name of the environment variable that specifies whether injecting the hot reload script is disabled in development mode.
  * @type {string}
  */
 export const DEV_NO_INJECT_ENV_VAR = 'SSG_DEV_NO_INJECT'
@@ -144,7 +144,7 @@ const CLIENT_BEHAVIOR_HYDRATE_PREFIX = 'wf-behavior:'
  * Important: top-level code (other than imports), as well as extra properties on the module, will not be included in the browser bundle.
  * If you need a stateful module, write a plain JS module and import it. You must not use TypeScript for such modules, as the builder will not be able to convert them to plain JS.
  *
- * All imports must be relative within the client directory.
+ * All imports of runtime values must be relative within the client directory. Type-only imports are allowed.
  * Additionally, all imports to behavior modules must be top-level, otherwise the builder will not be able to resolve and convert them.
  * Do not write any import statements after your export statement! The builder is not smart enough to find them.
  *
@@ -172,14 +172,6 @@ const CLIENT_BEHAVIOR_HYDRATE_PREFIX = 'wf-behavior:'
  *     },
  * } satisfies BehaviorModule
  * ```
- */
-
-/**
- * @typedef {'file' | 'inline'} PageBehaviorLoaderType
- * How to load behaviors for a page.
- *
- * If set to "import", the loader will be imported as a file. This will result in slightly slower loading, but is compatible with content security policies that disallow inline scripts.
- * If set to "inline", the loader will be inlined in the page. This is the default and fastest option. If your content security policy disallows inline scripts, use "import" instead.
  */
 
 /**
@@ -609,7 +601,7 @@ function hydrate(mod, path) {
  * @example
  * ```js
  * import { Wunphile } from 'wunphile'
- * import { IndexPage } from './components/Greeting.js'
+ * import { IndexPage } from './components/IndexPage.js'
  *
  * const ssg = new Wunphile(import.meta.url)
  *
@@ -652,7 +644,7 @@ export class Wunphile {
 
 	/**
 	 * The path of the output directory to write the generated site to.
-	 * This is normally specified by the `SSG_OUTPUT_PATH` environment variable, or defaults to `dist` in the process's current working directory if not specified.
+	 * This is normally specified by the `SSG_OUTPUT_PATH` environment variable, or defaults to `dist` relative to the root path if not specified.
 	 * @returns {string}
 	 */
 	get outputPath() {
@@ -698,7 +690,7 @@ export class Wunphile {
 	 *
 	 * @example
 	 * ```js
-	 * ssg.preloadBehaviorModule(import('./client/behavior/Greeting.js'))
+	 * ssg.preloadBehaviorModule(import('./src/client/behavior/Greeting.js'))
 	 * ```
 	 * @param {Promise<{ default: BehaviorModule }>} promise The promise from the `import()` call for the behavior module
 	 */
@@ -712,7 +704,7 @@ export class Wunphile {
 	 * @example
 	 * ```js
 	 * import { Wunphile } from 'wunphile'
-	 * import { IndexPage } from './components/Greeting.js'
+	 * import { IndexPage } from './components/IndexPage.js'
 	 *
 	 * const ssg = new Wunphile(import.meta.url)
 	 *
@@ -854,7 +846,7 @@ export class Wunphile {
 	}
 
 	/**
-	 * Loads a mapping of lowercase file extensions (without the leading `.`) to their file extension.
+	 * Loads a mapping of lowercase file extensions (without the leading `.`) to their MIME types.
 	 * If no mappings can be resolved, returns null.
 	 * @returns {Promise<Map<string, string> | null>}
 	 */
@@ -1019,7 +1011,7 @@ export class Wunphile {
 	/**
 	 * Overrides the filename to use for index files.
 	 * The index filename is normally specified by the `SSG_INDEX_FILENAME` environment variable, or defaults to
-	 * `/index.html` if not specified.
+	 * `index.html` if not specified.
 	 * @param {string} filename The index filename
 	 * @returns {Wunphile} This
 	 */
@@ -1042,10 +1034,10 @@ export class Wunphile {
 	 *
 	 * @example
 	 * ```js
-	 * ssg.redirectModes(['html', '_redirects'])
+	 * ssg.overrideRedirectModes(['html', '_redirects'])
 	 * ```
 	 *
-	 * Redirect modes are normally specified by the `SSG_NOT_FOUND_PATH` environment variable (comma-separated), or
+	 * Redirect modes are normally specified by the `SSG_REDIRECT_MODES` environment variable (comma-separated), or
 	 * defaults to ['html'] if not specified.
 	 *
 	 * @param {RedirectMode[]} modes The modes to use. Must specify at least one.
@@ -1317,7 +1309,7 @@ export class Wunphile {
 	/**
 	 * Serves the site on a local HTTP server.
 	 *
-	 * The site will be served without being built or touching the file system.
+	 * The site will be served without being built or writing to the file system.
 	 *
 	 * This is not meant for production, only for local development.
 	 * Production sites should be built ahead of time, and their output should be
@@ -1325,12 +1317,10 @@ export class Wunphile {
 	 *
 	 * The order in which paths are resolved is as follows:
 	 *  1. Pages
-	 *  2. Static files
-	 *  3. Static directories
+	 *  2. Static directories
+	 *  3. Static files
 	 *
 	 * If a path is specified multiple times, the first one will ultimately be used.
-	 * This is the reverse of the order in which paths are processed when building the site,
-	 * which serves to mimic how the built version would be served statically.
 	 *
 	 * Instead of calling this method directly, you can also call the {@link Wunphile#cli} method, which will determine
 	 * whether to build or watch the site depending on the environment and arguments, acting as a CLI.
@@ -1628,8 +1618,15 @@ Environment variables:
     The output path of the generated site.
     Defaults to "dist" in the project root path.
   SSG_NOT_FOUND_PATH
-    The path to use for the "note found" page.
+    The path to use for the "not found" page.
     Defaults to "/404.html".
+  SSG_INDEX_FILENAME
+    The filename to use for directory index files.
+    Defaults to "index.html".
+  SSG_REDIRECT_MODES
+    Comma-separated list of redirect modes to use.
+    Available modes are "html" and "_redirects".
+    Defaults to "html".
   SSG_DEV_PORT
   	The port to listen on for the development server.
     Defaults to 3000.
@@ -1814,7 +1811,7 @@ export const RenderFragmentType = {
 }
 
 /**
- * A render fragment is a string that can be rendered to HTML.
+ * A render fragment represents a piece of content that can be rendered to HTML.
  * How it will be rendered depends on the fragment type.
  */
 export class RenderFragment {
@@ -1939,7 +1936,7 @@ export function html(strs, ...vals) {
 
 /**
  * Generates a plain text render fragment from a raw string.
- * The string's escape sequences will not be processed.
+ * When used as a template tag, escape sequences will not be processed.
  *
  * @example
  * ```js
@@ -1973,7 +1970,7 @@ export const BehaviorLoader = () => {
  * @typedef BehaviorModuleProps
  * The props type for a behavior module.
  *
- * @property {Promise<{ default: BehaviorModule }>} module The promise from the `import()` call for the behavior module. For example, `import('./client/behavior/Greeting.js')`.
+ * @property {Promise<{ default: BehaviorModule }>} module The promise from the `import()` call for the behavior module. For example, `import('./src/client/behavior/Greeting.js')`.
  */
 
 /**
@@ -2047,9 +2044,9 @@ async function statOrNull(path) {
 }
 
 /**
- * Copies a directory recursively.
- * @param {string} source The source directory
- * @param {string} target The target directory
+ * Copies a file or directory recursively.
+ * @param {string} source The source path
+ * @param {string} target The target path
  * @returns {Promise<void>}
  */
 export async function copyRecursive(source, target) {
@@ -2075,7 +2072,7 @@ export async function copyRecursive(source, target) {
 
 	const paths = ['']
 
-	// Loop util there are no more paths to crawl
+	// Loop until there are no more paths to crawl
 	while (paths.length > 0) {
 		const path = /** @type {string} */ (paths.shift())
 
