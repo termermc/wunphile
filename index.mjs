@@ -996,12 +996,6 @@ export class Wunphile {
 			return this
 		}
 
-		if (!path.startsWith('/')) {
-			throw new Error(
-				'The not found page must start with a forward slash.',
-			)
-		}
-
 		this.#outputPath = pathUtil.resolve(path)
 		return this
 	}
