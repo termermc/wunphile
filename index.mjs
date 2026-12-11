@@ -214,7 +214,7 @@ function* splitIter(str, separator) {
  * @type {RegExp}
  */
 const importStmtRegex =
-	/^\s*import\s+(?<imports>.* from)?\s*(?<path>["'].+["'])/
+	/^\s*import\s+(?:(?<imports>.*?)\s+from\s+)?(?<path>["'].+["'])/
 
 /**
  * Regex that matches an export statement line.
@@ -505,7 +505,10 @@ class ClientManager {
 			const ext = pathUtil.extname(modOutPath)
 			const rewrittenPath = pathUtil.relative(
 				this.rootPath,
-				modOutPath.substring(0, modOutPath.length - ext.length) + '-' + hash + ext
+				modOutPath.substring(0, modOutPath.length - ext.length) +
+					'-' +
+					hash +
+					ext,
 			)
 
 			this.loadedModules.set(loadedModKey, {
@@ -745,7 +748,8 @@ export class Wunphile {
 			this.#notFoundPath = pathUtil.resolve(
 				process.env[NOT_FOUND_PATH_ENV_VAR] || '/404.html',
 			)
-			this.#indexFilename = process.env[INDEX_FILENAME_ENV_VAR] || 'index.html'
+			this.#indexFilename =
+				process.env[INDEX_FILENAME_ENV_VAR] || 'index.html'
 			let redirModes = /** @type {RedirectMode[]} */ (
 				process.env[REDIRECT_MODES_ENV_VAR]?.split(',') ?? []
 			)
@@ -1469,7 +1473,11 @@ if (!window.__wunphile_hotreload) {
 			if (basePath.endsWith('/')) {
 				paths = [basePath, basePath + this.#indexFilename]
 			} else {
-				paths = [basePath, basePath + '/', basePath + '/' + this.#indexFilename]
+				paths = [
+					basePath,
+					basePath + '/',
+					basePath + '/' + this.#indexFilename,
+				]
 			}
 
 			/**
