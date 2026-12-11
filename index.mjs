@@ -1373,6 +1373,10 @@ export class Wunphile {
 		 * @returns {string}
 		 */
 		const pathToMime = (path) => {
+			if (path.endsWith('/')) {
+				return 'text/html'
+			}
+
 			const def = 'application/octet-stream'
 
 			const dotIdx = path.lastIndexOf('.')
