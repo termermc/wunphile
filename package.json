@@ -7,10 +7,11 @@
 	"types": "dist/index.d.mts",
 	"typings": "dist/index.d.mts",
 	"scripts": {
-		"build": "tsc",
+		"build": "tsc -p tsconfig.build.json",
 		"check": "tsc --noEmit",
+		"test": "node --test test",
 		"fmt": "prettier --write .",
-		"dopublish": "node --run check && node --run build && npm publish --access public"
+		"dopublish": "node --run check && node --run test && node --run build && npm publish --access public"
 	},
 	"repository": {
 		"type": "git",
