@@ -184,6 +184,16 @@ import * as pathUtil from 'node:path'
 import { pipeline } from 'node:stream/promises'
 
 /**
+ * Converts a filesystem path to use POSIX separators so it can be safely used
+ * in URLs and module specifiers.
+ * @param {string} path The path to normalize
+ * @returns {string} The normalized path
+ */
+function toPosixPath(path) {
+	return path.split(pathUtil.sep).join('/')
+}
+
+/**
  * Iterator that splits a string by a separator.
  * @param {string} str The string to split
  * @param {string} separator The separator to split by
@@ -283,7 +293,7 @@ class ClientManager {
 		if (res.startsWith('..')) {
 			return null
 		} else {
-			return './' + res
+			return './' + toPosixPath(res)
 		}
 	}
 
@@ -309,7 +319,9 @@ class ClientManager {
 				)
 			}
 
-			const relativePath = pathUtil.relative(this.rootPath, modPath)
+			const relativePath = toPosixPath(
+				pathUtil.relative(this.rootPath, modPath),
+			)
 			this.loadedModules.set(relativePath, { type: 'plain' })
 			this.#ssg.staticFile(
 				CLIENT_MOUNT_PREFIX + relativePath,
@@ -326,7 +338,9 @@ class ClientManager {
 		const modUrl = behaviorMod.behaviorModuleUrl
 
 		const behaviorModPath = pathUtil.resolve(fileURLToPath(modUrl))
-		const loadedModKey = pathUtil.relative(this.rootPath, behaviorModPath)
+		const loadedModKey = toPosixPath(
+			pathUtil.relative(this.rootPath, behaviorModPath),
+		)
 
 		// Is it already loading?
 		let loaderProm = this.#processingModules.get(loadedModKey)
@@ -389,9 +403,8 @@ class ClientManager {
 					this.rootPath,
 					relativeToRoot,
 				)
-				let relativeToModDir = pathUtil.relative(
-					behaviorModDir,
-					fullImportPath,
+				let relativeToModDir = toPosixPath(
+					pathUtil.relative(behaviorModDir, fullImportPath),
 				)
 				if (!relativeToModDir.startsWith('.')) {
 					relativeToModDir = './' + relativeToModDir
@@ -495,12 +508,14 @@ class ClientManager {
 
 			// Set the loaded module and mount it.
 			const ext = pathUtil.extname(modOutPath)
-			const rewrittenPath = pathUtil.relative(
-				this.rootPath,
-				modOutPath.substring(0, modOutPath.length - ext.length) +
-					'-' +
-					hash +
-					ext,
+			const rewrittenPath = toPosixPath(
+				pathUtil.relative(
+					this.rootPath,
+					modOutPath.substring(0, modOutPath.length - ext.length) +
+						'-' +
+						hash +
+						ext,
+				),
 			)
 
 			this.loadedModules.set(loadedModKey, {
@@ -557,7 +572,7 @@ class ClientManager {
 		}
 
 		const paths = /** @type {Set<string>} */ (
-			new Set(rewrittenRelativePaths)
+			new Set(rewrittenRelativePaths.map(toPosixPath))
 		)
 
 		const hydrateScript = `
@@ -737,9 +752,14 @@ export class Wunphile {
 				process.env[OUTPUT_PATH_ENV_VAR] ||
 					pathUtil.join(this.#rootPath, './dist'),
 			)
-			this.#notFoundPath = pathUtil.resolve(
-				process.env[NOT_FOUND_PATH_ENV_VAR] || '/404.html',
-			)
+			const notFoundPath =
+				process.env[NOT_FOUND_PATH_ENV_VAR] || '/404.html'
+			if (!notFoundPath.startsWith('/')) {
+				throw new Error(
+					'The not found page must start with a forward slash.',
+				)
+			}
+			this.#notFoundPath = toPosixPath(notFoundPath)
 			this.#indexFilename =
 				process.env[INDEX_FILENAME_ENV_VAR] || 'index.html'
 			let redirModes = /** @type {RedirectMode[]} */ (
@@ -749,12 +769,6 @@ export class Wunphile {
 				redirModes = ['html']
 			}
 			this.#redirectModes = new Set(redirModes)
-
-			if (!this.#notFoundPath.startsWith('/')) {
-				throw new Error(
-					'The not found page must start with a forward slash.',
-				)
-			}
 		} else {
 			// Use paths in worker data.
 			this.#mainModulePath = ''
@@ -802,9 +816,11 @@ export class Wunphile {
 		const fragMods = new Map()
 		for (const [i, prom] of fragProms.entries()) {
 			const mod = /** @type {BehaviorModule} */ ((await prom).default)
-			const relativePath = pathUtil.relative(
-				this.#clientManager.rootPath,
-				fileURLToPath(mod.behaviorModuleUrl),
+			const relativePath = toPosixPath(
+				pathUtil.relative(
+					this.#clientManager.rootPath,
+					fileURLToPath(mod.behaviorModuleUrl),
+				),
 			)
 			const info = this.#clientManager.loadedModules.get(relativePath)
 			if (info?.type !== 'behavior') {
@@ -1004,7 +1020,13 @@ export class Wunphile {
 			return this
 		}
 
-		this.#notFoundPath = pathUtil.resolve(path)
+		if (!path.startsWith('/')) {
+			throw new Error(
+				'The not found page must start with a forward slash.',
+			)
+		}
+
+		this.#notFoundPath = toPosixPath(path)
 		return this
 	}
 
