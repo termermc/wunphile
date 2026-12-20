@@ -58,6 +58,10 @@ ssg.page('/', () => html\`<!doctype html>
 			{ module: import('./src/client/behavior/Counter.mjs') },
 			html\`<button data-count="0">Click me</button>\`,
 		)}
+		\${BehaviorComponent(
+			{ module: import('./src/client/behavior/Greeting.ts') },
+			html\`<p>second behavior</p>\`,
+		)}
 		\${BehaviorLoader()}
 	</body>
 </html>\`)
@@ -310,6 +314,15 @@ test(
 			new RegExp(
 				`import\\('/_wfclient/${counterPath.replaceAll('.', '\\.')}'\\)`,
 			),
+		)
+		const homeScriptMatch = home.match(
+			/<script type="module">([\s\S]*?)<\/script>/,
+		)
+		assert.ok(homeScriptMatch, 'expected a behavior loader script')
+		assert.equal((homeScriptMatch[1].match(/import\(/g) ?? []).length, 2)
+		assert.doesNotThrow(
+			() => new Function(homeScriptMatch[1]),
+			homeScriptMatch[1],
 		)
 
 		const about = await readOutput('about/index.html')

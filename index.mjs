@@ -601,12 +601,15 @@ function hydrate(mod, path) {
 }
         `.trim()
 
-		let out = hydrateScript + '\n'
+		/** @type {string[]} */
+		const statements = []
 		for (const path of paths) {
-			out += `import('${CLIENT_MOUNT_PREFIX}${path}').then(mod => hydrate(mod.default, '${path}'))`
+			statements.push(
+				`import('${CLIENT_MOUNT_PREFIX}${path}').then(mod => hydrate(mod.default, '${path}'))`,
+			)
 		}
 
-		return out
+		return hydrateScript + '\n' + statements.join(';\n')
 	}
 }
 
